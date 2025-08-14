@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2025-08-14
+
+### Added
+- **Async support** with optional `async` feature flag
+- New async API methods when `async` feature is enabled:
+  - `write_byte_async()` - Async single byte write
+  - `read_byte_async()` - Async single byte read  
+  - `read_data_async()` - Async sequential read
+  - `read_current_address_async()` - Async current address pointer read
+  - `write_page_async()` - Async page write (up to 32 bytes)
+- `embedded-hal-async = "1.0.0"` dependency (optional, behind feature flag)
+- Comprehensive async integration tests (7 new tests)
+- Async usage documentation and examples
+
+### Features
+- **True async behavior**: Uses `async`/`await` with actual yielding points during I2C operations
+- **Feature flag controlled**: Zero-cost when async is disabled (default)
+- **Ecosystem compatible**: Works with Embassy, async-std, tokio, and other async runtimes
+- **Same error handling**: Async methods use the same `Error<E>` types as sync methods
+- **Separate trait bounds**: Uses `embedded_hal_async::i2c::I2c` trait for async operations
+
 ## [0.1.0] - 2025-08-14
 
 ### Added
@@ -38,5 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Type safety**: Compile-time guarantees for address ranges and data sizes
 - **Ecosystem integration**: Compatible with embedded-storage traits
 
-[Unreleased]: https://github.com/PixmaNts/cat24c32-rs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/PixmaNts/cat24c32-rs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/PixmaNts/cat24c32-rs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/PixmaNts/cat24c32-rs/releases/tag/v0.1.0

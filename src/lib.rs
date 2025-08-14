@@ -14,6 +14,7 @@
 //! - Single byte and sequential read operations
 //! - Support for multiple devices on the same bus via address pins
 //! - Compatible with embedded-storage traits for ecosystem integration
+//! - Optional async support with the `async` feature flag
 //!
 //! ## Usage
 //!
@@ -58,15 +59,59 @@
 //! # }
 //! ```
 //!
+//! ### Using with async (requires `async` feature)
+//!
+//! The driver supports async operations when the `async` feature is enabled:
+//!
+//! ```toml
+//! [dependencies]
+//! cat24c32-rs = { version = "0.2.0", features = ["async"] }
+//! ```
+//!
+//! ```rust,no_run
+//! # #[cfg(feature = "async")]
+//! # async fn async_example() {
+//! # use cat24c32_rs::{Cat24c32, SlaveAddr};
+//! # // This example shows the API but won't compile without a real async I2C impl
+//! # /*
+//! use cat24c32_rs::{Cat24c32, SlaveAddr};
+//! // Note: This requires an async I2C implementation
+//! let dev = /* your async I2C implementation */;
+//! let mut eeprom = Cat24c32::new(dev, SlaveAddr::Default);
+//!
+//! // Async write - yields control during I2C operation
+//! let _ = eeprom.write_byte_async(0x00, 0x42).await;
+//!
+//! // Async read - non-blocking
+//! let value = eeprom.read_byte_async(0x00).await;
+//! match value {
+//!     Ok(val) => println!("Read value: 0x{:02X}", val),
+//!     Err(_) => println!("Read error"),
+//! }
+//!
+//! // Async page write
+//! let data = [0xAA; 32];
+//! let _ = eeprom.write_page_async(0x20, &data).await;
+//!
+//! // Async bulk read
+//! let mut buffer = [0u8; 64];
+//! let _ = eeprom.read_data_async(0x00, &mut buffer).await;
+//! # */
+//! # }
+//! ```
+//!
 //! [`embedded-hal`]: https://github.com/rust-embedded/embedded-hal
 
 #![no_std]
-#![doc(html_root_url = "https://docs.rs/cat24c32-rs/0.1.0")]
+#![doc(html_root_url = "https://docs.rs/cat24c32-rs/0.2.0")]
 #![warn(missing_docs)]
 
 use embedded_hal::i2c::I2c;
 use embedded_storage::{ReadStorage, Storage};
 use embedded_storage::nor_flash::{ErrorType, ReadNorFlash, NorFlash, NorFlashError, NorFlashErrorKind};
+
+#[cfg(feature = "async")]
+use embedded_hal_async::i2c::I2c as AsyncI2c;
 
 // Re-export for convenience
 pub use embedded_storage;
@@ -339,6 +384,140 @@ where
 
         self.i2c
             .write(devaddr, &payload[..2 + data.len()])
+            .map_err(Error::I2C)
+    }
+}
+
+// Async API implementation
+#[cfg(feature = "async")]
+impl<I2C, E> Cat24c32<I2C>
+where
+    I2C: AsyncI2c<Error = E>,
+{
+    /// Async write of a single byte to a specific address
+    ///
+    /// After writing a byte, the EEPROM enters an internally-timed write cycle
+    /// to the nonvolatile memory. During this time all inputs are disabled and
+    /// the EEPROM will not respond until the write is complete (typically 5ms).
+    ///
+    /// # Arguments
+    /// * `address` - Memory address to write to (0x0000 to 0x0FFF)
+    /// * `data` - The byte value to write
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidAddr` if the address is out of range,
+    /// or `Error::I2C` if there's an I2C communication error.
+    pub async fn write_byte_async(&mut self, address: u32, data: u8) -> Result<(), Error<E>> {
+        let devaddr = self.get_device_address(address)?;
+        let payload = [(address >> 8) as u8, address as u8, data];
+        self.i2c.write(devaddr, &payload).await.map_err(Error::I2C)
+    }
+
+    /// Async read of a single byte from a specific address
+    ///
+    /// # Arguments
+    /// * `address` - Memory address to read from (0x0000 to 0x0FFF)
+    ///
+    /// # Returns
+    /// The byte value at the specified address.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidAddr` if the address is out of range,
+    /// or `Error::I2C` if there's an I2C communication error.
+    pub async fn read_byte_async(&mut self, address: u32) -> Result<u8, Error<E>> {
+        let devaddr = self.get_device_address(address)?;
+        let memaddr = [(address >> 8) as u8, address as u8];
+        let mut data = [0u8; 1];
+        self.i2c
+            .write_read(devaddr, &memaddr, &mut data)
+            .await
+            .map_err(Error::I2C)?;
+        Ok(data[0])
+    }
+
+    /// Async read of multiple bytes starting from a specific address
+    ///
+    /// This performs a sequential read operation, automatically incrementing
+    /// the address for each byte read.
+    ///
+    /// # Arguments
+    /// * `address` - Starting memory address (0x0000 to 0x0FFF)
+    /// * `data` - Buffer to fill with read data
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidAddr` if the address is out of range,
+    /// or `Error::I2C` if there's an I2C communication error.
+    pub async fn read_data_async(&mut self, address: u32, data: &mut [u8]) -> Result<(), Error<E>> {
+        let devaddr = self.get_device_address(address)?;
+        let memaddr = [(address >> 8) as u8, address as u8];
+        self.i2c
+            .write_read(devaddr, &memaddr, data)
+            .await
+            .map_err(Error::I2C)
+    }
+
+    /// Async read from the current address pointer
+    ///
+    /// This reads the contents of the last address accessed during the last read
+    /// or write operation, _incremented by one_. This feature may not be available
+    /// on all I2C implementations.
+    ///
+    /// # Returns
+    /// The byte value at the current address pointer.
+    ///
+    /// # Errors
+    /// Returns `Error::I2C` if there's an I2C communication error.
+    pub async fn read_current_address_async(&mut self) -> Result<u8, Error<E>> {
+        let mut data = [0u8; 1];
+        self.i2c
+            .read(self.address.addr(), &mut data)
+            .await
+            .map_err(Error::I2C)?;
+        Ok(data[0])
+    }
+
+    /// Async write of up to one page of data starting at a specific address
+    ///
+    /// The CAT24C32 has a 32-byte page write buffer. Data written in a single
+    /// page write operation must not cross page boundaries. If too much data is passed
+    /// or if the write would cross a page boundary, `Error::TooMuchData` will be returned.
+    ///
+    /// After writing, the EEPROM enters an internally-timed write cycle
+    /// to the nonvolatile memory. During this time all inputs are disabled and
+    /// the EEPROM will not respond until the write is complete (typically 5ms).
+    ///
+    /// # Arguments
+    /// * `address` - Starting memory address for the write
+    /// * `data` - Data to write (must not exceed 32 bytes or cross page boundaries)
+    ///
+    /// # Errors
+    /// * `Error::TooMuchData` - If data exceeds page size or crosses page boundary
+    /// * `Error::InvalidAddr` - If the address is out of range
+    /// * `Error::I2C` - If there's an I2C communication error
+    pub async fn write_page_async(&mut self, address: u32, data: &[u8]) -> Result<(), Error<E>> {
+        if data.is_empty() {
+            return Ok(());
+        }
+
+        if data.len() > 32 {
+            return Err(Error::TooMuchData);
+        }
+
+        // Check page boundary (32-byte pages)
+        let page_boundary = address | 31; // 32-byte page boundary
+        if address + data.len() as u32 > page_boundary + 1 {
+            return Err(Error::TooMuchData);
+        }
+
+        let devaddr = self.get_device_address(address)?;
+        let mut payload = [0u8; 34]; // 2 bytes address + 32 bytes max data
+        payload[0] = (address >> 8) as u8;
+        payload[1] = address as u8;
+        payload[2..2 + data.len()].copy_from_slice(data);
+
+        self.i2c
+            .write(devaddr, &payload[..2 + data.len()])
+            .await
             .map_err(Error::I2C)
     }
 }

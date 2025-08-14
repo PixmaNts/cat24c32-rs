@@ -34,7 +34,7 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-cat24c32-rs = "0.1.0"
+cat24c32-rs = "0.2.0"
 embedded-hal = "1.0.0"
 ```
 
@@ -92,6 +92,31 @@ fn storage_example() -> Result<(), Box<dyn std::error::Error>> {
     // Check capacity
     assert_eq!(ReadStorage::capacity(&eeprom), 4096); // 4KB
 
+    Ok(())
+}
+```
+
+### Using with async (optional)
+
+For async support, enable the `async` feature:
+
+```toml
+[dependencies]
+cat24c32-rs = { version = "0.2.0", features = ["async"] }
+```
+
+```rust
+use cat24c32_rs::{Cat24c32, SlaveAddr};
+
+async fn async_example() -> Result<(), Box<dyn std::error::Error>> {
+    // Requires an async I2C implementation
+    let dev = /* your async I2C implementation */;
+    let mut eeprom = Cat24c32::new(dev, SlaveAddr::Default);
+
+    // Async operations yield control during I2C transfers
+    eeprom.write_byte_async(0x00, 0x42).await?;
+    let value = eeprom.read_byte_async(0x00).await?;
+    
     Ok(())
 }
 ```
