@@ -1,0 +1,32 @@
+[package]
+name = "cat24c32-rs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.60.0"
+authors = ["Maxime Pointet <pixma@pixma.fr>"]
+repository = "https://github.com/PixmaNts/cat24c32-rs"
+license = "MIT OR Apache-2.0"
+description = "Platform-agnostic Rust driver for CAT24C32 EEPROM Serial 32Kb I2C devices"
+readme = "README.md"
+keywords = ["storage", "i2c", "eeprom", "embedded-hal-driver", "cat24c32"]
+categories = ["embedded", "hardware-support", "no-std"]
+homepage = "https://github.com/PixmaNts/cat24c32-rs"
+exclude = ["target/", "*.orig", "*.rej"]
+
+[dependencies]
+embedded-hal = "1.0.0"
+embedded-storage = "0.3.1"
+nb = "1.1.0"
+
+[dev-dependencies]
+linux-embedded-hal = "0.4.0"
+embedded-hal-mock = "0.11.1"
+void = { version = "1.0.2", default-features = false }
+
+[profile.release]
+lto = true
+
+
+[[example]]
+name = "cat24c32"
+path = "examples/cat24c32.rs"
